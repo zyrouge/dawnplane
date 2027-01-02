@@ -57,8 +57,9 @@ pub async fn invoke_agent(
     let runtime = agent_runtimes::get_by_id(pool, agent.agent_runtime_id)
         .await?
         .ok_or(OperationError::NotFound("agent runtime"))?;
-    runtime_registry.validate_runtime_config(&runtime.kind, &runtime.config)?;
-    runtime_registry.validate_agent_config(&runtime.kind, &agent.config)?;
+    let adapter = runtime_registry.get(&runtime.kind)?;
+    adapter.validate_runtime_config(&runtime.config)?;
+    adapter.validate_agent_config(&agent.config)?;
     let mut tx = pool.begin().await?;
     let location = tasks::resolve_location(&mut *tx, request.task_id, agent.organization_id)
         .await?
@@ -102,10 +103,10 @@ pub async fn invoke_agent(
 
 pub async fn requeue_agent_run(pool: &PgPool, id: Uuid) -> Result<AgentRun, OperationError> {
     let mut tx = pool.begin().await?;
-    let run = agent_runs::get_by_id(&mut *tx, id)
+    let status = agent_runs::get_status(&mut *tx, id)
         .await?
         .ok_or(OperationError::NotFound("run"))?;
-    if run.status != RunStatus::ReconciliationPending {
+    if status != RunStatus::ReconciliationPending {
         return Err(OperationError::Conflict {
             code: ErrorCode::RunNotAwaitingReconciliation,
             message: "run is not awaiting reconciliation",
@@ -132,12 +133,12 @@ pub async fn process_agent_run(
     let claim_id = Uuid::new_v4();
     let mut tx = pool.begin().await?;
     let Some(run) = agent_runs::claim(&mut *tx, id, claim_id, LEASE_SECONDS).await? else {
-        let Some(current) = agent_runs::get_by_id(&mut *tx, id).await? else {
+        let Some(status) = agent_runs::get_status(&mut *tx, id).await? else {
             tx.rollback().await?;
             return Ok(());
         };
         tx.rollback().await?;
-        if current.status == RunStatus::Running {
+        if status == RunStatus::Running {
             return Err(ProcessAgentRunError::RetryAfter {
                 message: "run is already claimed".into(),
                 delay: Duration::from_secs(1),
@@ -216,12 +217,9 @@ pub async fn process_agent_run(
             } else {
                 RunStatus::Running
             };
-            let mut tx = pool.begin().await?;
             let updated =
-                agent_runs::release_claim(&mut *tx, run.id, claim_id, status, code.as_str())
-                    .await?;
-            tx.commit().await?;
-            if updated.is_none() || status == RunStatus::ReconciliationPending {
+                agent_runs::release_claim(pool, run.id, claim_id, status, code.as_str()).await?;
+            if !updated || status == RunStatus::ReconciliationPending {
                 Ok(())
             } else {
                 let delay =
@@ -243,7 +241,7 @@ async fn finish_run(
 ) -> Result<(), OperationError> {
     let mut tx = pool.begin().await?;
     let updated = agent_runs::complete(&mut *tx, run.id, claim_id, status, output, error).await?;
-    if updated.is_some() {
+    if updated {
         agent_sessions::set_status(&mut *tx, run.session_id, session_status).await?;
     }
     tx.commit().await?;

@@ -12,7 +12,10 @@ use axum::routing::{get, post};
 use axum::{Json, Router};
 use chrono::Utc;
 use dawnplane::agent_runtimes::{AgentRuntimeError, AgentRuntimeRegistry};
-use dawnplane::infrastructure::postgres::schema::{columns::*, tables::*};
+use dawnplane::infrastructure::postgres::{
+    agent_runs,
+    schema::{columns::*, tables::*},
+};
 use dawnplane::models::{
     ActorKind, Agent, AgentCreatable, AgentInvocable, AgentRuntime, AgentRuntimeCreatable,
     RunStatus, SessionStatus, TaskStatus, ValidationError,
@@ -692,6 +695,84 @@ async fn invocation_recovers_an_accepted_prompt_and_preserves_archived_history(p
             "{error}"
         );
     }
+}
+
+#[sqlx::test]
+async fn stale_run_claim_cannot_release_or_complete_active_run(pool: PgPool) {
+    setup_queue(&pool).await;
+    let (base_url, _) = spawn_stub().await;
+    let registry = AgentRuntimeRegistry::new();
+    let organization_id = create_organization(&pool).await;
+    let runtime =
+        create_opencode_runtime(&pool, &registry, organization_id, base_url.as_str()).await;
+    let agent =
+        create_opencode_agent(&pool, &registry, organization_id, runtime.id, "coder", None).await;
+    let task_id = create_task(&pool, organization_id, "/workspace", None).await;
+    let run = operations::invoke_agent(
+        &pool,
+        &registry,
+        agent.id,
+        AgentInvocable {
+            task_id,
+            prompt: "Work".into(),
+        },
+    )
+    .await
+    .unwrap();
+    let claim_id = Uuid::new_v4();
+    let stale_claim_id = Uuid::new_v4();
+    agent_runs::claim(&pool, run.id, claim_id, 60)
+        .await
+        .unwrap()
+        .unwrap();
+    assert!(
+        !agent_runs::release_claim(&pool, run.id, stale_claim_id, RunStatus::Running, "stale",)
+            .await
+            .unwrap()
+    );
+    assert!(
+        !agent_runs::complete(
+            &pool,
+            run.id,
+            stale_claim_id,
+            RunStatus::Failed,
+            None,
+            Some("stale"),
+        )
+        .await
+        .unwrap()
+    );
+    assert_eq!(
+        agent_runs::get_status(&pool, run.id).await.unwrap(),
+        Some(RunStatus::Running)
+    );
+    assert!(
+        agent_runs::complete(
+            &pool,
+            run.id,
+            claim_id,
+            RunStatus::Succeeded,
+            Some(&json!({"text": "Done"})),
+            None,
+        )
+        .await
+        .unwrap()
+    );
+    let completed = operations::get_run(&pool, run.id).await.unwrap();
+    assert_eq!(completed.status, RunStatus::Succeeded);
+    assert_eq!(completed.output.unwrap()["text"], "Done");
+    assert!(
+        !agent_runs::complete(
+            &pool,
+            run.id,
+            claim_id,
+            RunStatus::Failed,
+            None,
+            Some("late"),
+        )
+        .await
+        .unwrap()
+    );
 }
 
 #[sqlx::test]

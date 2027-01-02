@@ -189,8 +189,7 @@ watch(
 );
 
 watch(
-    () =>
-        [workspaceRoute.value, organizationId.value, session.user?.id] as const,
+    [workspaceRoute, organizationId, () => session.user?.id] as const,
     ([workspace, , userId]) => {
         controller?.abort();
         controller = undefined;
@@ -244,7 +243,7 @@ onUnmounted(() => controller?.abort());
                 />
                 <Button
                     v-if="organizationId"
-                    class="self-end md:hidden"
+                    class="md:hidden"
                     :aria-expanded="navigationOpen"
                     :aria-controls="navigationId"
                     @click="navigationOpen = !navigationOpen"

@@ -55,6 +55,14 @@ const visible = computed(() =>
                 ("status" in record && String(record.status) === status.value)),
     ),
 );
+const rows = computed(() =>
+    visible.value.map((record) => ({
+        id: record.id,
+        name: recordName(record),
+        summary: recordSummary(record, translate),
+        status: recordStatus(record, translate),
+    })),
+);
 const archivedCount = computed(() => records.value.filter(isArchived).length);
 const archiveTabs = computed(() => [
     { value: false, label: t("common.active") },
@@ -99,14 +107,6 @@ const emptyMessage = computed(() => {
           : "list.empty";
     return t(key, { resource });
 });
-
-function summary(record: ResourceRecord) {
-    return recordSummary(record, translate);
-}
-
-function statusLabel(record: ResourceRecord) {
-    return recordStatus(record, translate);
-}
 
 async function load() {
     loading.value = true;
@@ -173,7 +173,7 @@ onUnmounted(() => controller.abort());
                     <span id="task-status-label">{{ t("fields.status") }}</span>
                     <select
                         v-model="status"
-                        class="w-auto rounded-lg bg-field px-3 py-1.5 text-sm text-content inset-shadow-sm forced-colors:border"
+                        class="form-field w-auto py-1.5"
                         aria-labelledby="task-status-label"
                     >
                         <option value="">
@@ -210,27 +210,27 @@ onUnmounted(() => controller.abort());
                 </div>
             </div>
             <ElevatedPanel v-else as="ul" class="grid gap-1 p-1">
-                <li v-for="record in visible" :key="record.id">
+                <li v-for="row in rows" :key="row.id">
                     <RouterLink
-                        :to="`${paths.page}/${record.id}`"
-                        class="group flex min-w-0 items-center justify-between gap-3 rounded-lg px-4 py-3.5 hover:bg-surface-1 sm:px-5"
+                        :to="`${paths.page}/${row.id}`"
+                        class="group flex items-center justify-between gap-3 rounded-lg px-4 py-3.5 hover:bg-surface-1 sm:px-5"
                     >
                         <div class="min-w-0">
                             <p class="font-semibold break-words">
-                                {{ recordName(record) }}
+                                {{ row.name }}
                             </p>
                             <p
-                                v-if="summary(record)"
+                                v-if="row.summary"
                                 class="mt-1 truncate text-sm text-muted group-hover:text-content"
                             >
-                                {{ summary(record) }}
+                                {{ row.summary }}
                             </p>
                         </div>
                         <span
-                            v-if="statusLabel(record)"
+                            v-if="row.status"
                             class="shrink-0 rounded-full bg-surface-1 px-2.5 py-1 text-xs font-medium text-content"
                         >
-                            {{ statusLabel(record) }}
+                            {{ row.status }}
                         </span>
                         <span v-else class="text-muted" aria-hidden="true"
                             >→</span

@@ -162,7 +162,7 @@ async function submit() {
                     <select
                         v-else-if="field.type === 'select'"
                         v-model="values[field.key]"
-                        class="w-full rounded-lg bg-field px-3 py-2 text-content inset-shadow-sm forced-colors:border"
+                        class="form-field"
                         :aria-labelledby="`label-${field.key}`"
                         :required="field.required"
                     >
@@ -179,7 +179,7 @@ async function submit() {
                             field.type === 'textarea' || field.type === 'json'
                         "
                         :value="String(values[field.key] ?? '')"
-                        class="w-full rounded-lg bg-field px-3 py-2 text-content inset-shadow-sm forced-colors:border"
+                        class="form-field"
                         :class="{ 'font-mono': field.mono }"
                         :rows="field.type === 'json' ? 5 : 4"
                         :aria-describedby="

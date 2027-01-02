@@ -16,19 +16,18 @@ pub async fn create_agent(
     request: AgentCreatable,
 ) -> Result<Agent, OperationError> {
     validate_agent(&request.name)?;
-    let config = request.config.clone().unwrap_or_else(|| json!({}));
-    if organizations::get_by_id(pool, organization_id)
-        .await?
-        .is_none()
-    {
+    let default_config = json!({});
+    let config = request.config.as_ref().unwrap_or(&default_config);
+    if !organizations::exists(pool, organization_id).await? {
         return Err(OperationError::NotFound("organization"));
     }
     let runtime = agent_runtimes::get_by_id(pool, request.agent_runtime_id)
         .await?
         .filter(|runtime| runtime.organization_id == organization_id)
         .ok_or(OperationError::NotFound("agent runtime"))?;
-    runtime_registry.validate_runtime_config(&runtime.kind, &runtime.config)?;
-    runtime_registry.validate_agent_config(&runtime.kind, &config)?;
+    let adapter = runtime_registry.get(&runtime.kind)?;
+    adapter.validate_runtime_config(&runtime.config)?;
+    adapter.validate_agent_config(config)?;
     let mut tx = pool.begin().await?;
     let actor_id = Uuid::new_v4();
     actors::create(&mut *tx, actor_id, ActorKind::Agent).await?;
@@ -38,7 +37,7 @@ pub async fn create_agent(
         organization_id,
         actor_id,
         &request,
-        &config,
+        config,
     )
     .await
     .map_err(|err| {
@@ -100,8 +99,9 @@ pub async fn update_agent(
         .filter(|runtime| runtime.organization_id == existing.organization_id)
         .ok_or(OperationError::NotFound("agent runtime"))?;
     let config = request.config.as_ref().unwrap_or(&existing.config);
-    runtime_registry.validate_runtime_config(&runtime.kind, &runtime.config)?;
-    runtime_registry.validate_agent_config(&runtime.kind, config)?;
+    let adapter = runtime_registry.get(&runtime.kind)?;
+    adapter.validate_runtime_config(&runtime.config)?;
+    adapter.validate_agent_config(config)?;
     agents::update(pool, id, &existing, &request, config)
         .await
         .map_err(|err| {

@@ -49,22 +49,24 @@ export async function request<T>(
         cache: "no-store",
     });
     if (!response.ok) {
-        const contentType = response.headers.get("Content-Type");
-        const errorItem = contentType?.includes("application/json")
-            ? (
-                  (await response
-                      .json()
-                      .catch(() => null)) as ApiErrorEnvelope | null
-              )?.errors?.[0]
-            : undefined;
-        const text =
-            errorItem === undefined
-                ? await response.text().catch(() => "")
-                : undefined;
-        const message = [errorItem?.message, errorItem?.code, text].find(
-            (value): value is string =>
-                typeof value === "string" && value.trim().length > 0,
-        );
+        let message: string | undefined;
+        if (response.status >= 500) {
+            void response.body?.cancel().catch(() => undefined);
+        } else if (
+            response.headers.get("Content-Type")?.includes("application/json")
+        ) {
+            const envelope = (await response
+                .json()
+                .catch(() => null)) as ApiErrorEnvelope | null;
+            const item = envelope?.errors?.[0];
+            message = [item?.message, item?.code].find(
+                (value): value is string =>
+                    typeof value === "string" && value.trim().length > 0,
+            );
+        } else {
+            message =
+                (await response.text().catch(() => "")).trim() || undefined;
+        }
         const fallbackKey = (
             {
                 403: "errors.forbidden",
@@ -78,10 +80,7 @@ export async function request<T>(
             : i18n.global.t("errors.requestFailed", {
                   status: response.status,
               });
-        throw new ApiError(
-            response.status,
-            response.status < 500 && message ? message.trim() : fallback,
-        );
+        throw new ApiError(response.status, message?.trim() || fallback);
     }
     if (response.status === 204) {
         return undefined as T;

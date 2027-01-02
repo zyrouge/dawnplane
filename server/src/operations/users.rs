@@ -12,10 +12,7 @@ use super::error::{OperationError, is_unique_violation};
 
 pub async fn create_user(pool: &PgPool, request: UserCreatable) -> Result<User, OperationError> {
     validate_user(&request.name, &request.email)?;
-    if organizations::get_by_id(pool, request.organization_id)
-        .await?
-        .is_none()
-    {
+    if !organizations::exists(pool, request.organization_id).await? {
         return Err(OperationError::NotFound("organization"));
     }
     let mut tx = pool.begin().await?;
@@ -46,10 +43,7 @@ pub async fn get_user(pool: &PgPool, id: Uuid) -> Result<User, OperationError> {
 }
 
 pub async fn list_users(pool: &PgPool, organization_id: Uuid) -> Result<Vec<User>, OperationError> {
-    if organizations::get_by_id(pool, organization_id)
-        .await?
-        .is_none()
-    {
+    if !organizations::exists(pool, organization_id).await? {
         return Err(OperationError::NotFound("organization"));
     }
     Ok(users::list_by_organization(pool, organization_id).await?)
@@ -59,10 +53,7 @@ pub async fn list_members(
     pool: &PgPool,
     organization_id: Uuid,
 ) -> Result<Vec<OrganizationMember>, OperationError> {
-    if organizations::get_by_id(pool, organization_id)
-        .await?
-        .is_none()
-    {
+    if !organizations::exists(pool, organization_id).await? {
         return Err(OperationError::NotFound("organization"));
     }
     let members = organization_users::list_members(pool, organization_id).await?;

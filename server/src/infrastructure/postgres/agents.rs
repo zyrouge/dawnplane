@@ -96,12 +96,29 @@ where
         .await
 }
 
+pub async fn exists_in_organization<'e, E>(
+    executor: E,
+    id: Uuid,
+    organization_id: Uuid,
+) -> Result<bool, sqlx::Error>
+where
+    E: PgExecutor<'e>,
+{
+    let sql =
+        format!("SELECT EXISTS(SELECT 1 FROM {AGENTS} WHERE {ID} = $1 AND {ORGANIZATION_ID} = $2)");
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .bind(organization_id)
+        .fetch_one(executor)
+        .await
+}
+
 pub async fn list_for_user<'e, E>(executor: E, user_id: Uuid) -> Result<Vec<Agent>, sqlx::Error>
 where
     E: PgExecutor<'e>,
 {
     let sql = format!(
-        "SELECT DISTINCT a.* FROM {AGENTS} AS a \
+        "SELECT a.* FROM {AGENTS} AS a \
          JOIN {ORGANIZATION_USERS} AS ou ON ou.{ORGANIZATION_ID} = a.{ORGANIZATION_ID} \
          WHERE ou.{USER_ID} = $1 ORDER BY a.{CREATED_AT}, a.{ID}"
     );

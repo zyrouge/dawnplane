@@ -33,7 +33,7 @@ cargo clippy --all-targets -- -D warnings
     - DB-free config test: `cargo test --lib`
 - SQLx queries are runtime (`sqlx::query`), not compile-time macros; builds do not need `DATABASE_URL`. `server/.cargo/config.toml` forces `SQLX_OFFLINE` so `apalis-postgres` uses its bundled query cache.
 - Formatting: Rust uses `cargo fmt`. Prettier (`.prettierrc`, tabWidth 4) covers Markdown/JSON/YAML/TS/Vue/HTML/CSS; TOML uses Taplo. VS Code mappings are in `.vscode/settings.json`.
-- Web scaffold: `cd web && npm run build` (uses npm/package-lock, not Bun).
+- Web checks: `cd web && npm test && npm run build` (Vitest + production build; uses npm/package-lock, not Bun). Use `npm run test:watch` for interactive testing.
 
 ## Server conventions
 

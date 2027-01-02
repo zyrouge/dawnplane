@@ -40,22 +40,21 @@ pub async fn create_task(
         }));
     }
     if let Some(parent_task_id) = request.parent_task_id {
-        let parent = tasks::get_by_id(pool, parent_task_id)
-            .await?
-            .filter(|task| task.organization_id == project.organization_id)
-            .ok_or(OperationError::NotFound("parent task"))?;
-        if parent.is_archived {
+        let archived =
+            tasks::archived_in_organization(pool, parent_task_id, project.organization_id)
+                .await?
+                .ok_or(OperationError::NotFound("parent task"))?;
+        if archived {
             return Err(OperationError::Validation(ValidationError::Invalid {
                 field: "parent task",
                 reason: "parent task is archived".into(),
             }));
         }
     }
-    if let Some(assignee_agent_id) = request.assignee_agent_id {
-        agents::get_by_id(pool, assignee_agent_id)
-            .await?
-            .filter(|agent| agent.organization_id == project.organization_id)
-            .ok_or(OperationError::NotFound("agent"))?;
+    if let Some(assignee_agent_id) = request.assignee_agent_id
+        && !agents::exists_in_organization(pool, assignee_agent_id, project.organization_id).await?
+    {
+        return Err(OperationError::NotFound("agent"));
     }
     let status = request.status.unwrap_or(TaskStatus::Pending);
     let completed_at = (status == TaskStatus::Completed).then(Utc::now);
@@ -114,9 +113,9 @@ pub async fn list_tasks_for_project(
     pool: &PgPool,
     project_id: Uuid,
 ) -> Result<Vec<Task>, OperationError> {
-    projects::get_by_id(pool, project_id)
-        .await?
-        .ok_or(OperationError::NotFound("project"))?;
+    if !projects::exists(pool, project_id).await? {
+        return Err(OperationError::NotFound("project"));
+    }
     Ok(tasks::list_by_project(pool, project_id).await?)
 }
 
@@ -145,11 +144,10 @@ pub async fn update_task(
     };
     if let Some(assignee_agent_id) = assignee_agent_id
         && Some(assignee_agent_id) != existing.assignee_agent_id
-    {
-        agents::get_by_id(pool, assignee_agent_id)
+        && !agents::exists_in_organization(pool, assignee_agent_id, existing.organization_id)
             .await?
-            .filter(|agent| agent.organization_id == existing.organization_id)
-            .ok_or(OperationError::NotFound("agent"))?;
+    {
+        return Err(OperationError::NotFound("agent"));
     }
     let parent_task_id = match request.parent_task_id {
         Some(value) => value,
@@ -159,21 +157,18 @@ pub async fn update_task(
         && Some(parent_task_id) != existing.parent_task_id
     {
         validate_task_dependency(existing.id, parent_task_id)?;
-        tasks::get_by_id(pool, parent_task_id)
+        tasks::archived_in_organization(pool, parent_task_id, existing.organization_id)
             .await?
-            .filter(|task| task.organization_id == existing.organization_id)
             .ok_or(OperationError::NotFound("parent task"))?;
     }
     let location = match request.location {
         Some(value) => value,
-        None => existing.location.clone(),
+        None => existing.location,
     };
     if let Some(location) = location.as_deref() {
         validate_task_location(location)?;
     }
-    let metadata = request
-        .metadata
-        .unwrap_or_else(|| existing.metadata.clone());
+    let metadata = request.metadata.unwrap_or(existing.metadata);
     let completed_at = if status == TaskStatus::Completed {
         if existing.status == TaskStatus::Completed {
             existing.completed_at.or_else(|| Some(Utc::now()))

@@ -38,7 +38,7 @@ defineExpose({ show });
     <ElevatedPanel
         ref="dialog"
         as="dialog"
-        class="m-auto max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-auto text-content backdrop:bg-black/55"
+        class="max-h-[calc(100dvh-2rem)] w-[calc(100%-2rem)] max-w-lg overflow-auto"
         :aria-labelledby="titleId"
         @cancel="form?.pending && $event.preventDefault()"
         @close="open = false"

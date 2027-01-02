@@ -36,7 +36,7 @@ const route = useRoute();
 const router = useRouter();
 const session = useSession();
 const workspace = inject(workspaceKey, undefined);
-const controller = new AbortController();
+let controller: AbortController | undefined;
 const definition = resources[props.kind];
 const title = computed(() => t(definition.titleKey));
 const singular = computed(() => t(definition.singularKey));
@@ -119,21 +119,34 @@ const backLabel = computed(() =>
 );
 
 async function load() {
+    controller?.abort();
+    controller = new AbortController();
+    const { signal } = controller;
     loading.value = true;
     failure.value = undefined;
     try {
-        const { signal } = controller;
         if (props.kind === "agent-runtimes" && !admin.value) {
             throw new ApiError(403, t("errors.runtimeAdminOnly"));
         }
-        if (props.kind === "tasks") {
-            project.value = await session.api<Project>(listPath, { signal });
+        const [loadedProject, loadedRecord] = await Promise.allSettled([
+            props.kind === "tasks"
+                ? session.api<Project>(listPath, { signal })
+                : undefined,
+            props.mode === "detail" || props.mode === "edit"
+                ? session.api<ResourceRecord>(endpoint, { signal })
+                : undefined,
+        ]);
+        if (signal.aborted) {
+            return;
         }
-        if (props.mode === "detail" || props.mode === "edit") {
-            record.value = await session.api<ResourceRecord>(endpoint, {
-                signal,
-            });
+        if (loadedProject.status === "rejected") {
+            throw loadedProject.reason;
         }
+        project.value = loadedProject.value;
+        if (loadedRecord.status === "rejected") {
+            throw loadedRecord.reason;
+        }
+        record.value = loadedRecord.value;
         if (
             (props.mode === "create" && !canCreate.value) ||
             (props.mode === "edit" && !canEdit.value)
@@ -153,17 +166,21 @@ async function load() {
                 ),
                 session.api<Task[]>(paths.api, { signal }),
             ]);
-            choices.value = { ...choices.value, agents, tasks };
+            if (!signal.aborted) {
+                choices.value = { ...choices.value, agents, tasks };
+            }
         }
         if (form && props.kind === "agents") {
             const runtimes = await session.api<AgentRuntime[]>(
                 `${organizationPath(organizationId)}/agent-runtimes`,
                 { signal },
             );
-            choices.value = { ...choices.value, runtimes };
+            if (!signal.aborted) {
+                choices.value = { ...choices.value, runtimes };
+            }
         }
     } catch (error) {
-        if (controller.signal.aborted) {
+        if (signal.aborted) {
             return;
         }
         const status = error instanceof ApiError ? error.status : undefined;
@@ -177,7 +194,9 @@ async function load() {
             message: errorMessage(error),
         };
     } finally {
-        loading.value = false;
+        if (!signal.aborted) {
+            loading.value = false;
+        }
     }
 }
 
@@ -232,7 +251,7 @@ onMounted(() => {
         void load();
     }
 });
-onUnmounted(() => controller.abort());
+onUnmounted(() => controller?.abort());
 </script>
 
 <template>

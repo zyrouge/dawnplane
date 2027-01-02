@@ -100,16 +100,29 @@ export const useSession = defineStore("session", () => {
     }
 
     async function api<T>(path: string, options?: RequestOptions): Promise<T> {
+        options?.signal?.throwIfAborted();
         if (signingOut) {
             throw signInError();
         }
         const version = sessionVersion;
-        let token = accessToken.value;
-        if (!token) {
-            token = await refresh();
+        function checkSession() {
+            options?.signal?.throwIfAborted();
+            if (version !== sessionVersion) {
+                throw new ApiError(401, i18n.global.t("errors.sessionChanged"));
+            }
+            if (signingOut) {
+                throw signInError();
+            }
         }
+        async function requestCurrent(token: string): Promise<T> {
+            checkSession();
+            const data = await request<T>(path, options, token);
+            checkSession();
+            return data;
+        }
+        const token = accessToken.value ?? (await refresh());
         try {
-            return await request<T>(path, options, token);
+            return await requestCurrent(token);
         } catch (error) {
             if (!isUnauthorized(error)) {
                 throw error;
@@ -123,10 +136,12 @@ export const useSession = defineStore("session", () => {
                     ? accessToken.value
                     : await refresh();
             try {
-                return await request<T>(path, options, currentToken);
+                return await requestCurrent(currentToken);
             } catch (retryError) {
                 if (
                     isUnauthorized(retryError) &&
+                    version === sessionVersion &&
+                    !signingOut &&
                     accessToken.value === currentToken
                 ) {
                     setAccessToken();

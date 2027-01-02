@@ -59,6 +59,17 @@ where
         .await
 }
 
+pub async fn exists<'e, E>(executor: E, id: Uuid) -> Result<bool, sqlx::Error>
+where
+    E: PgExecutor<'e>,
+{
+    let sql = format!("SELECT EXISTS(SELECT 1 FROM {ORGANIZATIONS} WHERE {ID} = $1)");
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_one(executor)
+        .await
+}
+
 pub async fn get_by_id<'e, E>(executor: E, id: Uuid) -> Result<Option<Organization>, sqlx::Error>
 where
     E: PgExecutor<'e>,

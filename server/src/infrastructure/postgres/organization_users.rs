@@ -1,4 +1,3 @@
-use chrono::{DateTime, Utc};
 use sqlx::PgExecutor;
 use uuid::Uuid;
 
@@ -10,28 +9,14 @@ use crate::models::{OrganizationRole, User};
 
 #[derive(sqlx::FromRow)]
 struct MemberRow {
-    id: Uuid,
-    actor_id: Uuid,
-    email: String,
-    name: String,
-    created_at: DateTime<Utc>,
-    updated_at: DateTime<Utc>,
+    #[sqlx(flatten)]
+    user: User,
     role: OrganizationRole,
 }
 
 impl MemberRow {
     fn into_member(self) -> (User, OrganizationRole) {
-        (
-            User {
-                id: self.id,
-                actor_id: self.actor_id,
-                email: self.email,
-                name: self.name,
-                created_at: self.created_at,
-                updated_at: self.updated_at,
-            },
-            self.role,
-        )
+        (self.user, self.role)
     }
 }
 

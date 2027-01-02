@@ -18,15 +18,13 @@ pub async fn create_agent_runtime(
     request: AgentRuntimeCreatable,
 ) -> Result<AgentRuntime, OperationError> {
     validate_agent_runtime(&request.name)?;
-    let config = request.config.clone().unwrap_or_else(|| json!({}));
-    registry.validate_runtime_config(&request.kind, &config)?;
-    if organizations::get_by_id(pool, organization_id)
-        .await?
-        .is_none()
-    {
+    let default_config = json!({});
+    let config = request.config.as_ref().unwrap_or(&default_config);
+    registry.validate_runtime_config(&request.kind, config)?;
+    if !organizations::exists(pool, organization_id).await? {
         return Err(OperationError::NotFound("organization"));
     }
-    agent_runtimes::create(pool, Uuid::new_v4(), organization_id, &request, &config)
+    agent_runtimes::create(pool, Uuid::new_v4(), organization_id, &request, config)
         .await
         .map_err(|err| {
             if is_unique_violation(&err) {

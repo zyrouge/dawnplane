@@ -22,10 +22,7 @@ pub async fn create_project(
                 field: "organization_id",
                 reason: "is required".into(),
             })?;
-    if organizations::get_by_id(pool, organization_id)
-        .await?
-        .is_none()
-    {
+    if !organizations::exists(pool, organization_id).await? {
         return Err(OperationError::NotFound("organization"));
     }
     Ok(projects::create(
@@ -49,10 +46,7 @@ pub async fn list_projects_for_organization(
     pool: &PgPool,
     organization_id: Uuid,
 ) -> Result<Vec<Project>, OperationError> {
-    if organizations::get_by_id(pool, organization_id)
-        .await?
-        .is_none()
-    {
+    if !organizations::exists(pool, organization_id).await? {
         return Err(OperationError::NotFound("organization"));
     }
     Ok(projects::list_by_organization(pool, organization_id).await?)

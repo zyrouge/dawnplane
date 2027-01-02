@@ -20,6 +20,9 @@ const failure = ref("");
 const pending = ref(false);
 
 async function submit() {
+    if (pending.value) {
+        return;
+    }
     pending.value = true;
     failure.value = "";
     try {

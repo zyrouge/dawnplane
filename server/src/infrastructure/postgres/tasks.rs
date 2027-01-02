@@ -111,12 +111,29 @@ where
         .await
 }
 
+pub async fn archived_in_organization<'e, E>(
+    executor: E,
+    id: Uuid,
+    organization_id: Uuid,
+) -> Result<Option<bool>, sqlx::Error>
+where
+    E: PgExecutor<'e>,
+{
+    let sql =
+        format!("SELECT {IS_ARCHIVED} FROM {TASKS} WHERE {ID} = $1 AND {ORGANIZATION_ID} = $2");
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .bind(organization_id)
+        .fetch_optional(executor)
+        .await
+}
+
 pub async fn list_for_user<'e, E>(executor: E, user_id: Uuid) -> Result<Vec<Task>, sqlx::Error>
 where
     E: PgExecutor<'e>,
 {
     let sql = format!(
-        "SELECT DISTINCT t.* FROM {TASKS} AS t \
+        "SELECT t.* FROM {TASKS} AS t \
          JOIN {ORGANIZATION_USERS} AS ou ON ou.{ORGANIZATION_ID} = t.{ORGANIZATION_ID} \
          WHERE ou.{USER_ID} = $1 ORDER BY t.{CREATED_AT}, t.{ID}"
     );

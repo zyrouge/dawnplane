@@ -20,21 +20,11 @@ impl OpenCodeAgentRuntime {
         }
     }
 
-    fn base_url(config: &OpenCodeRuntimeConfiguration) -> Result<Url, AgentRuntimeError> {
-        Url::parse(&config.base_url).map_err(|err| {
-            AgentRuntimeError::Validation(crate::models::ValidationError::Invalid {
-                field: "opencode base_url",
-                reason: err.to_string(),
-            })
-        })
-    }
-
     fn configuration(
         runtime: &AgentRuntime,
         agent: &Agent,
     ) -> Result<(Url, OpenCodeAgentConfiguration), AgentRuntimeError> {
-        let runtime_config = OpenCodeRuntimeConfiguration::parse(&runtime.config)?;
-        let base_url = Self::base_url(&runtime_config)?;
+        let (_, base_url) = OpenCodeRuntimeConfiguration::parse_with_base_url(&runtime.config)?;
         let agent_config = OpenCodeAgentConfiguration::parse(&agent.config)?;
         Ok((base_url, agent_config))
     }
@@ -216,15 +206,19 @@ impl OpenCodeAgentRuntime {
                 .send()
                 .await
                 .map_err(|err| AgentRuntimeError::Upstream(err.to_string()))?;
-            let payload: Value = Self::check_success(response)
+            let mut payload: Value = Self::check_success(response)
                 .await
                 .map_err(|error| AgentRuntimeError::Upstream(error.to_string()))?
                 .json()
                 .await
                 .map_err(|err| AgentRuntimeError::InvalidResponse(err.to_string()))?;
-            let messages = payload["data"].as_array().ok_or_else(|| {
-                AgentRuntimeError::InvalidResponse("missing session messages".into())
-            })?;
+            let messages = payload
+                .get_mut("data")
+                .and_then(Value::as_array_mut)
+                .map(std::mem::take)
+                .ok_or_else(|| {
+                    AgentRuntimeError::InvalidResponse("missing session messages".into())
+                })?;
             // A previous turn's output is not evidence that this prompt settled.
             for message in messages {
                 match message["type"].as_str() {
@@ -236,9 +230,9 @@ impl OpenCodeAgentRuntime {
                             "a different prompt is newer than this run".into(),
                         ));
                     }
-                    Some("idle") if idle.is_none() => idle = Some(message.clone()),
+                    Some("idle") if idle.is_none() => idle = Some(message),
                     Some("assistant") if idle.is_some() && assistant.is_none() => {
-                        assistant = Some(message.clone());
+                        assistant = Some(message);
                     }
                     _ => {}
                 }

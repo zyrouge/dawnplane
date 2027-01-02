@@ -17,5 +17,9 @@ withDefaults(defineProps<{ as?: keyof HTMLElementTagNameMap }>(), {
     .panel {
         @apply rounded-xl bg-background-elevated;
     }
+
+    dialog.panel {
+        @apply m-auto text-content backdrop:bg-black/55;
+    }
 }
 </style>

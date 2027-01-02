@@ -12,11 +12,14 @@ pub struct OpenCodeRuntimeConfiguration {
 
 impl OpenCodeRuntimeConfiguration {
     pub fn parse(value: &Value) -> Result<Self, ValidationError> {
-        let config: Self =
-            serde_json::from_value(value.clone()).map_err(|err| ValidationError::Invalid {
-                field: "opencode runtime config",
-                reason: err.to_string(),
-            })?;
+        Self::parse_with_base_url(value).map(|(config, _)| config)
+    }
+
+    pub(crate) fn parse_with_base_url(value: &Value) -> Result<(Self, Url), ValidationError> {
+        let config = Self::deserialize(value).map_err(|err| ValidationError::Invalid {
+            field: "opencode runtime config",
+            reason: err.to_string(),
+        })?;
         require_non_empty("opencode base_url", &config.base_url)?;
         let url = Url::parse(&config.base_url).map_err(|err| ValidationError::Invalid {
             field: "opencode base_url",
@@ -28,7 +31,7 @@ impl OpenCodeRuntimeConfiguration {
                 reason: "must use http or https".into(),
             });
         }
-        Ok(config)
+        Ok((config, url))
     }
 }
 
@@ -41,11 +44,10 @@ pub struct OpenCodeAgentConfiguration {
 
 impl OpenCodeAgentConfiguration {
     pub fn parse(value: &Value) -> Result<Self, ValidationError> {
-        let config: Self =
-            serde_json::from_value(value.clone()).map_err(|err| ValidationError::Invalid {
-                field: "opencode agent config",
-                reason: err.to_string(),
-            })?;
+        let config = Self::deserialize(value).map_err(|err| ValidationError::Invalid {
+            field: "opencode agent config",
+            reason: err.to_string(),
+        })?;
         if let Some(agent) = &config.agent {
             require_non_empty("opencode agent", agent)?;
         }

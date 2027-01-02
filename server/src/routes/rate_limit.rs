@@ -78,23 +78,21 @@ async fn increment_counter(
     key: &str,
     ttl_seconds: u32,
 ) -> Result<u64, CacheError> {
-    if state.cache.add(key, b"1", ttl_seconds).await? {
-        return Ok(1);
-    }
-    match state.cache.increment(key, 1).await? {
-        Some(count) => Ok(count),
-        None => {
-            if state.cache.add(key, b"1", ttl_seconds).await? {
-                Ok(1)
-            } else {
-                state
-                    .cache
-                    .increment(key, 1)
-                    .await?
-                    .ok_or_else(|| CacheError::new("rate limit counter disappeared"))
-            }
+    // Existing counters need only one cache command; add handles the first
+    // request in a window and races with other callers initializing it.
+    for _ in 0..2 {
+        if let Some(count) = state.cache.increment(key, 1).await? {
+            return Ok(count);
+        }
+        if state.cache.add(key, b"1", ttl_seconds).await? {
+            return Ok(1);
         }
     }
+    state
+        .cache
+        .increment(key, 1)
+        .await?
+        .ok_or_else(|| CacheError::new("rate limit counter disappeared"))
 }
 
 fn client_ip(request: &Request) -> String {

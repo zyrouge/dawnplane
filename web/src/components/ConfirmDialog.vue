@@ -31,7 +31,7 @@ defineExpose({ showModal, close });
     <ElevatedPanel
         ref="dialog"
         as="dialog"
-        class="m-auto max-w-md p-6 text-content backdrop:bg-black/55"
+        class="max-w-md p-6"
         aria-labelledby="confirm-title"
         @cancel="pending && $event.preventDefault()"
     >

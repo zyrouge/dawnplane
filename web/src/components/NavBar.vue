@@ -41,7 +41,7 @@ async function logout() {
 }
 
 watch(
-    () => [route.fullPath, session.signedIn],
+    [() => route.fullPath, () => session.signedIn],
     () => (open.value = false),
 );
 watch(open, () => (logoutError.value = ""));

@@ -49,6 +49,17 @@ where
         .await
 }
 
+pub async fn get_status<'e, E>(executor: E, id: Uuid) -> Result<Option<RunStatus>, sqlx::Error>
+where
+    E: PgExecutor<'e>,
+{
+    let sql = format!("SELECT {STATUS} FROM {AGENT_RUNS} WHERE {ID} = $1");
+    sqlx::query_scalar(sqlx::AssertSqlSafe(sql))
+        .bind(id)
+        .fetch_optional(executor)
+        .await
+}
+
 pub async fn claim<'e, E>(
     executor: E,
     id: Uuid,
@@ -83,7 +94,7 @@ pub async fn complete<'e, E>(
     status: RunStatus,
     output: Option<&Value>,
     error: Option<&str>,
-) -> Result<Option<AgentRun>, sqlx::Error>
+) -> Result<bool, sqlx::Error>
 where
     E: PgExecutor<'e>,
 {
@@ -91,16 +102,18 @@ where
         "UPDATE {AGENT_RUNS} \
          SET {STATUS} = $3, {OUTPUT} = $4, {ERROR} = $5, {FINISHED_AT} = now(), \
              {CLAIM_ID} = NULL, {LEASE_EXPIRES_AT} = NULL \
-         WHERE {ID} = $1 AND {CLAIM_ID} = $2 RETURNING *"
+         WHERE {ID} = $1 AND {CLAIM_ID} = $2"
     );
-    sqlx::query_as::<_, AgentRun>(sqlx::AssertSqlSafe(sql))
+    Ok(sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
         .bind(claim_id)
         .bind(status)
         .bind(output)
         .bind(error)
-        .fetch_optional(executor)
-        .await
+        .execute(executor)
+        .await?
+        .rows_affected()
+        != 0)
 }
 
 pub async fn release_claim<'e, E>(
@@ -109,22 +122,24 @@ pub async fn release_claim<'e, E>(
     claim_id: Uuid,
     status: RunStatus,
     error: &str,
-) -> Result<Option<AgentRun>, sqlx::Error>
+) -> Result<bool, sqlx::Error>
 where
     E: PgExecutor<'e>,
 {
     let sql = format!(
         "UPDATE {AGENT_RUNS} \
          SET {STATUS} = $3, {ERROR} = $4, {CLAIM_ID} = NULL, {LEASE_EXPIRES_AT} = NULL \
-         WHERE {ID} = $1 AND {CLAIM_ID} = $2 RETURNING *"
+         WHERE {ID} = $1 AND {CLAIM_ID} = $2"
     );
-    sqlx::query_as::<_, AgentRun>(sqlx::AssertSqlSafe(sql))
+    Ok(sqlx::query(sqlx::AssertSqlSafe(sql))
         .bind(id)
         .bind(claim_id)
         .bind(status)
         .bind(error)
-        .fetch_optional(executor)
-        .await
+        .execute(executor)
+        .await?
+        .rows_affected()
+        != 0)
 }
 
 pub async fn prepare_requeue<'e, E>(executor: E, id: Uuid) -> Result<Option<AgentRun>, sqlx::Error>

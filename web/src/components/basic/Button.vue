@@ -16,8 +16,8 @@ withDefaults(
         :is="to === undefined ? 'button' : RouterLink"
         :type="to === undefined ? type : undefined"
         :to="to"
+        class="button"
         :class="{
-            button: true,
             'button-primary': variant === 'primary',
             'button-danger': variant === 'danger',
         }"
